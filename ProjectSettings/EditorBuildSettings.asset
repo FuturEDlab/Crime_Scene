@@ -6,7 +6,7 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/_Game/Scenes/Production/CrimeScene/Main_Menu.unity
+    path: Assets/_Game/Scenes/Flow/Main_Menu.unity
     guid: 21604f536c904e14995bc176786878c3
   - enabled: 1
     path: Assets/_Game/Scenes/Production/CrimeScene/CrimeScene_Main.unity

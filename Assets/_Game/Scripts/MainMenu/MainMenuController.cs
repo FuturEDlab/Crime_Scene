@@ -1,5 +1,5 @@
 // Main_Menu scene: shows one 2000x2000 panel at a time (Main Menu, Tutorial,
-// Controls) and runs the main menu buttons. Built and wired by
+// Controls, Settings) and runs the main menu buttons. Built and wired by
 // Tools > Crime Scene > Build Main Menu Scene (MainMenuSceneBuilder).
 //
 // The crime scene's main scene is read from disk in the background while the
@@ -16,6 +16,7 @@ public class MainMenuController : MonoBehaviour
     [SerializeField] private GameObject mainMenuPanel;
     [SerializeField] private GameObject tutorialPanel;
     [SerializeField] private GameObject controlsPanel;
+    [SerializeField] private GameObject settingsPanel;
     [SerializeField] private MainMenuTutorial tutorial;
 
     [Tooltip("Scene loaded by Start. Must be in the Build Profiles scene list.")]
@@ -57,11 +58,8 @@ public class MainMenuController : MonoBehaviour
 
     public void ShowControls() => Show(controlsPanel);
 
-    // Placeholder: the settings options are still being decided.
-    public void ShowSettings()
-    {
-        Debug.Log("[MainMenu] Settings is not available yet.");
-    }
+    // The Settings panel's own controls aren't wired yet (layout only, #188).
+    public void ShowSettings() => Show(settingsPanel);
 
     public void StartGame()
     {
@@ -111,6 +109,7 @@ public class MainMenuController : MonoBehaviour
         SetActive(mainMenuPanel, panel == mainMenuPanel);
         SetActive(tutorialPanel, panel == tutorialPanel);
         SetActive(controlsPanel, panel == controlsPanel);
+        SetActive(settingsPanel, panel == settingsPanel);
     }
 
     private static void SetActive(GameObject go, bool active)

@@ -226,10 +226,10 @@ public class SettingsManager : MonoBehaviour
         SaveSettings("iPad");
     }
 
-    public void SetTimeOfDay(bool isDay)
+    public void SetTimeOfDay(bool isDay, string source = "iPad")
     {
         CurrentSettings.environment.timeOfDay = isDay ? "day" : "night";
-        SaveSettings("iPad");
+        SaveSettings(source);
     }
 
     public void SetBackgroundVolume(float volume)

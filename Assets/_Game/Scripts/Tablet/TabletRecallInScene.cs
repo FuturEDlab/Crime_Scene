@@ -1,4 +1,3 @@
-using System.Collections;
 using BNG;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -6,86 +5,66 @@ using UnityEngine.SceneManagement;
 
 public class TabletRecallInScene : MonoBehaviour
 {
-    private static TabletRecallInScene _instance;
-
-    // Lets other systems share the "bring iPad" button: while SuppressRecall is
-    // set, pressing it does NOT summon the tablet. (Was used by the old gaze
-    // doors; doors are now always open and use no input.)
-    public static TabletRecallInScene Instance => _instance;
+    public static TabletRecallInScene Instance { get; private set; }
     public InputAction ToggleAction => toggleAction.action;
     public bool SuppressRecall { get; set; }
 
     [Header("References")]
-    [SerializeField] private Transform headCamera;          // VR head (CenterEyeAnchor)
-    [SerializeField] private GameObject tabletRoot;         // Tablet_manager already in the scene
+    [SerializeField] private Transform headCamera;
+    [SerializeField] private GameObject tabletRoot;
+    [SerializeField] private InputActionProperty toggleAction;
 
-    [Header("Input (a button)")]
-    [SerializeField] private InputActionProperty toggleAction;  // For tests in Unity editor and VR. Ability to set up keys for recall
-                                                                // For this project "A" button on VR was chosen
-    [Header("Spawn offset relative to camera")]
-    [SerializeField] private float forwardDistance = 0.6f;
-    [SerializeField] private float downOffset = 0.15f;
-    [SerializeField] private float rightOffset = 0.15f;
-
-    [Header("Rotation fix")]
+    [Header("Placement")]
+    [SerializeField, Min(0.08f)] private float forwardDistance = 0.4f;
     [SerializeField] private Vector3 rotationOffsetEuler = new Vector3(0f, -90f, 0f);
 
-    [Header("Anti Ray / Grab Bug")]
-    [Tooltip("Assign grab / interactable components here (BNG Grabbable, XRGrabInteractable, etc.)")]
-    [SerializeField] private Behaviour[] disableTheseWhileRecalling;
-
-    [Tooltip("If empty, all colliders under tabletRoot will be collected automatically")]
-    [SerializeField] private Collider[] tabletColliders;
-
-    [Header("Physics Stability")]
-    [SerializeField] private bool resetPhysicsOnShow = true;
-
-    private Rigidbody tabletRb;
-    private bool isVisible;
-    private Coroutine recallRoutine;
+    private GameObject cachedRoot;
+    private Rigidbody tabletBody;
 
     private void Awake()
     {
-        // Survive scene loads (outside <-> inside) so recall still works everywhere.
-        if (_instance != null && _instance != this)
+        if (Instance != null && Instance != this)
         {
             Destroy(gameObject);
             return;
         }
-        _instance = this;
-        DontDestroyOnLoad(gameObject);
 
+        Instance = this;
+
+        // Tablet_manager also embeds a recall listener under the screen. If it
+        // wins Awake ordering, it must stay active even when the tablet is hidden.
+        if (transform.parent != null)
+        {
+            var manager = GetComponentInParent<TabletPersist>();
+            if (manager != null)
+                tabletRoot = manager.gameObject;
+            transform.SetParent(null);
+        }
+
+        DontDestroyOnLoad(gameObject);
         SceneManager.sceneLoaded += OnSceneLoaded;
         RefreshTabletCache();
     }
 
     private void OnDestroy()
     {
-        if (_instance == this)
+        if (Instance == this)
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
-            _instance = null;
+            Instance = null;
         }
     }
 
     private void Start()
     {
-        StartCoroutine(RebindAfterSceneLoad());
+        RebindReferences();
     }
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        StartCoroutine(RebindAfterSceneLoad());
-    }
-
-    private IEnumerator RebindAfterSceneLoad()
-    {
-        yield return null;
-        yield return new WaitForSeconds(0.1f);
         RebindReferences();
     }
 
-    // Re-links the head camera and persisted tablet after a scene change.
     private void RebindReferences()
     {
         Camera main = Camera.main;
@@ -93,187 +72,139 @@ public class TabletRecallInScene : MonoBehaviour
         {
             headCamera = main.transform;
 
-            // Depth-buffer precision fix: BNG rigs default to a 0.01 near clip,
-            // which starves the depth buffer at range — the tablet's UI then
-            // z-fights its screen mesh from a few metres away (flickering
-            // triangles of shifting shade). Raising the near plane restores
-            // precision without visibly clipping the hands.
+            // Keep enough depth precision to avoid screen/UI z-fighting.
             if (main.nearClipPlane < 0.05f)
                 main.nearClipPlane = 0.05f;
         }
 
-        if (TabletPersist.Instance != null)
-            tabletRoot = TabletPersist.Instance.gameObject;
-
         RefreshTabletCache();
-
-        if (headCamera == null)
-            Debug.LogWarning("[TabletRecall] Head camera not found after scene load.");
-        if (tabletRoot == null)
-            Debug.LogWarning("[TabletRecall] Tablet not found after scene load.");
     }
 
     private void RefreshTabletCache()
     {
-        if (tabletRoot == null)
-            return;
+        if (TabletPersist.Instance != null)
+            tabletRoot = TabletPersist.Instance.gameObject;
 
-        tabletRb = tabletRoot.GetComponentInChildren<Rigidbody>();
-
-        if (tabletColliders == null || tabletColliders.Length == 0)
-            tabletColliders = tabletRoot.GetComponentsInChildren<Collider>(true);
+        // BNG can temporarily parent the physical Tablet to a hand. Keep the
+        // original body reference through those grabs and additive scene loads.
+        if (tabletRoot != cachedRoot || tabletBody == null)
+        {
+            cachedRoot = tabletRoot;
+            tabletBody = tabletRoot != null ? tabletRoot.GetComponentInChildren<Rigidbody>(true) : null;
+        }
     }
 
     private void OnEnable()
     {
-        if (toggleAction.action != null)
-            toggleAction.action.performed += OnTogglePerformed;
-    
-        toggleAction.action?.Enable();
+        if (Instance != this || ToggleAction == null)
+            return;
+
+        ToggleAction.performed += OnTogglePerformed;
+        ToggleAction.Enable();
     }
-    
+
     private void OnDisable()
     {
-        if (toggleAction.action != null)
-            toggleAction.action.performed -= OnTogglePerformed;
-    
-        toggleAction.action?.Disable();
+        if (Instance != this || ToggleAction == null)
+            return;
+
+        ToggleAction.performed -= OnTogglePerformed;
+        ToggleAction.Disable();
     }
-    
 
     private void OnTogglePerformed(InputAction.CallbackContext ctx)
     {
-        // A gaze-door is targeted — the press belongs to the door, not the tablet.
-        if (SuppressRecall)
-            return;
-
-        // Always recall/show on press
-        RecallNow();
+        if (!SuppressRecall)
+            RecallNow();
     }
 
     private void RecallNow()
     {
-        if (tabletRoot == null || headCamera == null) return;
-
-        // Always make it visible
-        if (!tabletRoot.activeSelf)
-            tabletRoot.SetActive(true);
-
-        // Stop any previous recall coroutine, then recall again
-        if (recallRoutine != null)
-            StopCoroutine(recallRoutine);
-
-        recallRoutine = StartCoroutine(RecallSafely()); // or your RecallSafely() name
-    }
-
-    private IEnumerator RecallSafely()
-    {
-        // Disable interaction so ray/hover/grab systems cannot affect the tablet
-        SetInteractionEnabled(false);
-
-        // Compute target position in front of the player's head. The head's
-        // forward is FLATTENED to the horizon first: using the raw forward
-        // while the player looks up/down shoots the tablet toward the ceiling
-        // or the floor ("spawns far away"). The offsets are world-vertical and
-        // horizontal-right for the same reason.
-        Vector3 flatForward = Vector3.ProjectOnPlane(headCamera.forward, Vector3.up);
-        if (flatForward.sqrMagnitude < 0.001f) // looking straight up/down
-            flatForward = Vector3.ProjectOnPlane(headCamera.up, Vector3.up);
-        flatForward.Normalize();
-        Vector3 flatRight = Vector3.Cross(Vector3.up, flatForward);
-
-        // Never spawn the tablet inside geometry: standing close to a wall or a
-        // just-opened door and recalling at the fixed distance placed the tablet
-        // INSIDE the surface, and physics depenetration then launched it across
-        // the room ("spawns far away"). Spherecast toward the spawn point and
-        // pull it closer when something is in the way. The tablet's own
-        // colliders are already disabled here (SetInteractionEnabled(false))
-        // and the player rig is filtered out explicitly.
-        float spawnDistance = forwardDistance;
-        RaycastHit[] obstructions = Physics.SphereCastAll(
-            headCamera.position, 0.15f, flatForward,
-            forwardDistance + 0.1f, ~0, QueryTriggerInteraction.Ignore);
-        foreach (RaycastHit hit in obstructions)
-        {
-            if (hit.collider.GetComponentInParent<BNGPlayerController>() != null)
-                continue; // player body / hands
-            if (hit.distance <= 0.001f)
-                continue; // spherecast started inside this collider — unreliable
-            spawnDistance = Mathf.Min(spawnDistance, Mathf.Max(0.3f, hit.distance - 0.12f));
-        }
-
-        Vector3 targetPos =
-            headCamera.position
-            + flatForward * spawnDistance
-            - Vector3.up * downOffset
-            + flatRight * rightOffset;
-
-        // Compute rotation so the tablet faces the player (yaw only)
-        Vector3 lookDir = headCamera.position - targetPos;
-        lookDir.y = 0f;
-
-        Quaternion targetRot = tabletRoot.transform.rotation;
-        if (lookDir.sqrMagnitude > 0.001f)
-        {
-            targetRot =
-                Quaternion.LookRotation(-lookDir.normalized, Vector3.up) *
-                Quaternion.Euler(rotationOffsetEuler);
-        }
-
-        // Reset physics to prevent drifting or flying away
-        if (resetPhysicsOnShow && tabletRb != null)
-        {
-            tabletRb.linearVelocity = Vector3.zero;
-            tabletRb.angularVelocity = Vector3.zero;
-
-            bool wasKinematic = tabletRb.isKinematic;
-            tabletRb.isKinematic = true;
-
-            tabletRoot.transform.SetPositionAndRotation(targetPos, targetRot);
-
-            tabletRb.isKinematic = wasKinematic;
-        }
+        if (headCamera == null || !headCamera.gameObject.activeInHierarchy)
+            RebindReferences();
         else
+            RefreshTabletCache();
+
+        if (tabletRoot == null || headCamera == null || tabletBody == null)
+            return;
+
+        tabletRoot.SetActive(true);
+        tabletBody.gameObject.SetActive(true);
+        ReleaseTablet();
+        if (!tabletBody.transform.IsChildOf(tabletRoot.transform))
+            tabletBody.transform.SetParent(tabletRoot.transform);
+
+        // The screen faces local -X. Apply its correction in headset space,
+        // which remains well-defined even when looking straight up or down.
+        Quaternion rotation = headCamera.rotation * Quaternion.Euler(rotationOffsetEuler);
+        Vector3 position = headCamera.position + headCamera.forward * GetClearDistance(rotation);
+
+        if (!tabletBody.isKinematic)
         {
-            tabletRoot.transform.SetPositionAndRotation(targetPos, targetRot);
+            tabletBody.linearVelocity = Vector3.zero;
+            tabletBody.angularVelocity = Vector3.zero;
         }
 
+        tabletBody.transform.SetPositionAndRotation(position, rotation);
         Physics.SyncTransforms();
-
-        // Wait one frame so interaction systems update safely
-        yield return null;
-
-        // If the placement still overlapped something, the physics step just ran
-        // and gave the tablet an ejection velocity — kill it so the tablet stays
-        // where it was summoned instead of drifting off.
-        if (resetPhysicsOnShow && tabletRb != null && !tabletRb.isKinematic)
-        {
-            tabletRb.linearVelocity = Vector3.zero;
-            tabletRb.angularVelocity = Vector3.zero;
-        }
-
-        // Re-enable interaction after repositioning
-        SetInteractionEnabled(true);
     }
 
-    private void SetInteractionEnabled(bool enabled)
+    private void ReleaseTablet()
     {
-        if (tabletColliders != null)
+        if (!tabletBody.TryGetComponent(out Grabbable tablet))
+            return;
+
+        if (tablet.RemoteGrabbing)
         {
-            foreach (Collider col in tabletColliders)
+            // Clear both ends of the pull and require a fresh grip so BNG
+            // cannot immediately start pulling the tablet back on Update.
+            Grabber hand = tablet.FlyingToGrabber;
+            if (hand != null && hand.RemoteGrabbingGrabbable == tablet && !hand.HoldingItem)
             {
-                if (col != null)
-                    col.enabled = enabled;
+                hand.FreshGrip = false;
+                hand.TryRelease();
             }
+            else
+                tablet.ResetGrabbing();
         }
 
-        if (disableTheseWhileRecalling != null)
+        if (tablet.BeingHeld)
         {
-            foreach (Behaviour behaviour in disableTheseWhileRecalling)
-            {
-                if (behaviour != null)
-                    behaviour.enabled = enabled;
-            }
+            Grabber hand = tablet.GetPrimaryGrabber();
+            if (hand != null)
+                hand.FreshGrip = false;
+            tablet.DropItem(resetVelocity: false, resetParent: true);
         }
+    }
+
+    private float GetClearDistance(Quaternion rotation)
+    {
+        // Sweep the tablet's oriented grab box, padded for the slightly wider
+        // bezel. Ignore the tablet itself without disabling its colliders.
+        Vector3 halfExtents = new Vector3(0.012f, 0.2f, 0.12f);
+        if (tabletBody.TryGetComponent(out BoxCollider box))
+            halfExtents = Vector3.Scale(box.size, box.transform.lossyScale) * 0.5f;
+
+        float distance = forwardDistance;
+        Physics.SyncTransforms();
+        foreach (RaycastHit hit in Physics.BoxCastAll(headCamera.position, halfExtents + Vector3.one * 0.015f,
+                     headCamera.forward, rotation, forwardDistance, ~0, QueryTriggerInteraction.Ignore))
+        {
+            // The rig's head collider is a sibling of the player controller,
+            // and physics hands can unparent themselves from the rig entirely.
+            if (hit.rigidbody == tabletBody || hit.transform.root == headCamera.root ||
+                hit.collider.GetComponentInParent<HandPhysics>() != null)
+                continue;
+
+            // An initial overlap has no reliable impact point. A nearby side
+            // wall or object behind the head would pull the tablet to our face.
+            if (hit.distance <= 0f)
+                continue;
+
+            // Keep the screen in front of the rig's 5 cm near clip plane.
+            distance = Mathf.Min(distance, Mathf.Max(0.08f, hit.distance));
+        }
+
+        return distance;
     }
 }

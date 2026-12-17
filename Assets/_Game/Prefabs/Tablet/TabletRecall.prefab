@@ -75,10 +75,4 @@ MonoBehaviour:
       m_Flags: 0
     m_Reference: {fileID: 0}
   forwardDistance: 0.4
-  downOffset: 0.15
-  rightOffset: 0.15
   rotationOffsetEuler: {x: 0, y: -90, z: 0}
-  disableTheseWhileRecalling:
-  - {fileID: 0}
-  tabletColliders: []
-  resetPhysicsOnShow: 1

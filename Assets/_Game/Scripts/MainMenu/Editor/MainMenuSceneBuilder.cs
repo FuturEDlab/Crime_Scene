@@ -2,6 +2,7 @@
 //   - Main Menu  (page "Main Menu",  frame "Horizon Component Menu Panel / Computer Screen")
 //   - Tutorial   (page "Tutorial",   frames "Start", "1" ... "13")
 //   - Controls   (section "Controls", frame 260:886)
+//   - Settings   (section "01 · Main Menu & Settings", frame "Settings Panel / Horizon Style", 194:459)
 // Every panel is a 2000x2000 Figma frame laid out in Figma pixels on one
 // world-space canvas (1 Figma px = 1 mm), in front of a locked player.
 //
@@ -46,8 +47,10 @@ public static class MainMenuSceneBuilder
     private class Art
     {
         public Sprite fill, border1, border3, border9, soundMax, returnArrow;
+        public Sprite border1of26, border1of36, knobRing;
+        public Sprite toggleOn, toggleOff, toggleOffHover, toggleOnHover;
         public Sprite[] pageNav; // Default, Hover, Selected, Hover + Selected
-        public TMP_FontAsset semiBold, bold, medium, italic;
+        public TMP_FontAsset semiBold, bold, medium, italic, regular;
         public float ppu;
     }
 
@@ -74,16 +77,19 @@ public static class MainMenuSceneBuilder
         GameObject mainMenu = BuildMainMenuPanel(canvas.transform, controller);
         GameObject tutorialPanel = BuildTutorialPanel(canvas.transform, controller, out MainMenuTutorial tutorial);
         GameObject controls = BuildControlsPanel(canvas.transform, controller);
+        GameObject settings = BuildSettingsPanel(canvas.transform);
 
         var so = new SerializedObject(controller);
         so.FindProperty("mainMenuPanel").objectReferenceValue = mainMenu;
         so.FindProperty("tutorialPanel").objectReferenceValue = tutorialPanel;
         so.FindProperty("controlsPanel").objectReferenceValue = controls;
+        so.FindProperty("settingsPanel").objectReferenceValue = settings;
         so.FindProperty("tutorial").objectReferenceValue = tutorial;
         so.ApplyModifiedPropertiesWithoutUndo();
 
         tutorialPanel.SetActive(false);
         controls.SetActive(false);
+        settings.SetActive(false);
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         CrimeSceneLightingTools.GenerateEnvironmentLighting(scene);
@@ -103,6 +109,13 @@ public static class MainMenuSceneBuilder
             border3 = ImportArt(ArtFolder + "/Common/Border_3of85.png", SliceBorderPx),
             border9 = ImportArt(ArtFolder + "/Common/Border_9of50.png", SliceBorderPx),
             soundMax = ImportArt(ArtFolder + "/Common/SoundMax.png"),
+            border1of26 = ImportArt(ArtFolder + "/Common/Border_1of26.png", SliceBorderPx),
+            border1of36 = ImportArt(ArtFolder + "/Common/Border_1of36.png", SliceBorderPx),
+            toggleOn = ImportArt(ArtFolder + "/Settings/Toggle_On.png"),
+            toggleOff = ImportArt(ArtFolder + "/Settings/Toggle_Off.png"),
+            toggleOffHover = ImportArt(ArtFolder + "/Settings/Toggle_OffHover.png"),
+            toggleOnHover = ImportArt(ArtFolder + "/Settings/Toggle_OnHover.png"),
+            knobRing = ImportArt(ArtFolder + "/Common/Border_3of25.png", SliceBorderPx),
             returnArrow = ImportSvg(ArtFolder + "/Common/ReturnArrow.svg", 512),
             pageNav = new[]
             {
@@ -117,7 +130,19 @@ public static class MainMenuSceneBuilder
             // Figma uses Inter Light Italic / Inter Black, which aren't in the
             // project: Inter Italic and bold-styled Inter Bold stand in.
             italic = GetOrCreateFontAsset("Inter-Italic"),
+            regular = LoadRegularFont(),
         };
+    }
+
+    // The Settings panel's body text is Inter Regular. Inter-Regular.ttf isn't
+    // in the project yet, so Inter Medium stands in until it is added to
+    // Assets/_Game/Art/Fonts/Inter (re-run the build afterwards).
+    private static TMP_FontAsset LoadRegularFont()
+    {
+        if (File.Exists($"{FontFolder}/Inter-Regular.ttf"))
+            return GetOrCreateFontAsset("Inter-Regular");
+        Debug.LogWarning($"[{Title}] {FontFolder}/Inter-Regular.ttf is missing: Inter Medium stands in for Inter Regular.");
+        return GetOrCreateFontAsset("Inter-Medium");
     }
 
     // Like TabletFigmaUI.ImportPng, but with mipmaps: the panel is seen from a
@@ -573,6 +598,303 @@ public static class MainMenuSceneBuilder
         return panel.gameObject;
     }
 
+    // ------------------------------------------------------------- settings
+
+    // Figma "Settings Panel / Horizon Style" (194:459), task #188, with the
+    // states from "02 · Menu & Settings — Component Library" (194:700):
+    // option pills select within their row, toggles flip, the slider drags,
+    // and every control has the library's hover / press look. Look only: no
+    // control changes a setting, and Reset / Back to Menu / Save Settings have
+    // no click listeners. The panel is built inactive; the main menu's
+    // Settings button opens it (MainMenuController.ShowSettings).
+    //
+    // Object names follow the Figma layer names, even where a layer still has
+    // a copied name ("Setting Row / Turning Mode" holds Time of Day, and so on).
+    // Figma's "Group 1" / "Group 2" wrappers around single rows are left out.
+    // Not reproduced: the panel's drop shadow and 35px backdrop blur.
+    //
+    // Semi-transparent Figma colours are pre-blended (sRGB, as Figma does) over
+    // what they sit on, because the project renders in Linear colour space.
+    private static readonly Color SettingsPanelFill = Hex("0B0B0F");
+    private static readonly Color SettingsPanelOutline = new Color32(46, 46, 49, 255);     // #FFFFFF 14% over the panel
+    private static readonly Color SettingsTitleText = Hex("F1F4F7");
+    private static readonly Color SettingsSubtitleText = new Color32(157, 157, 159, 255);  // #FFFFFF 60% over the panel
+    private static readonly Color RowFill = new Color32(24, 29, 33, 255);                  // #1A1F24 88% over the panel
+    private static readonly Color RowBorder = new Color32(48, 52, 56, 255);                // #FFFFFF 10% over the row
+    private static readonly Color RowTitleText = Hex("F5FAFC");
+    private static readonly Color RowSubtitleText = new Color32(184, 197, 205, 255);       // #BFCCD4 96% over the row
+    private static readonly Color OptionText = new Color32(178, 191, 199, 255);            // #BFCCD4 92% over the option
+    private static readonly Color SliderTrack = new Color32(48, 52, 56, 255);              // #FFFFFF 10% over the row
+    private static readonly Color KnobColor = Hex("F1F4F7");
+    private static readonly Color KnobRingHover = new Color32(246, 248, 250, 255);         // #FFFFFF 35% over the knob
+    private static readonly Color KnobRingDragging = new Color32(249, 250, 251, 255);      // #FFFFFF 55% over the knob
+
+    // Fill / outline pairs (outline pre-blended over its fill). Library:
+    // hover = #333B47 (blue #0F4ABF) + 35% outline, pressed = #171A1F
+    // (blue #002470) + 10% outline, selected hover = #0F4ABF + 30% outline.
+    private struct Look
+    {
+        public Color fill, border;
+        public Look(Color fill, Color border) { this.fill = fill; this.border = border; }
+    }
+
+    private static readonly Look NeutralHover = new Look(Hex("333B47"), new Color32(122, 128, 135, 255));
+    private static readonly Look NeutralPressed = new Look(Hex("171A1F"), new Color32(46, 49, 53, 255));
+    private static readonly Look BlueDefault = new Look(Hex("0032A0"), new Color32(20, 66, 167, 255));        // 8% outline (Save)
+    private static readonly Look BlueSelected = new Look(Hex("0032A0"), new Color32(13, 60, 165, 255));       // 5% outline (option)
+    private static readonly Look BlueHover = new Look(Hex("0F4ABF"), new Color32(99, 137, 213, 255));
+    private static readonly Look BlueSelectedHover = new Look(Hex("0F4ABF"), new Color32(87, 128, 210, 255));
+    private static readonly Look BluePressed = new Look(Hex("002470"), new Color32(26, 58, 126, 255));
+    private static readonly Look OptionDefault = new Look(new Color32(30, 35, 40, 255), new Color32(57, 62, 66, 255)); // #1F2429 88%, 12% outline
+    private static readonly Look ResetDefault = new Look(new Color32(45, 53, 60, 255), new Color32(61, 69, 75, 255));  // #2E363D 96%, 8% outline
+    private static readonly Look BackDefault = new Look(new Color32(30, 35, 40, 255), new Color32(48, 52, 57, 255));   // #1F2429 96%, 8% outline
+
+    private static GameObject BuildSettingsPanel(Transform canvas)
+    {
+        RectTransform panel = Stretch("Settings", canvas);
+
+        Image background = Stretch("Background", panel).gameObject.AddComponent<Image>();
+        SetSliced(background, art.fill, 90f, art.ppu);
+        background.color = SettingsPanelFill;
+        // Raycast target so the BNG laser keeps showing over the panel
+        // (UIPointer hides it when nothing on the canvas is hit). Clicking
+        // it does nothing.
+        background.raycastTarget = true;
+
+        Image outline = Stretch("Outline", panel).gameObject.AddComponent<Image>();
+        SetSliced(outline, art.border1of36, 90f, art.ppu); // 2.5px at radius 90
+        outline.color = SettingsPanelOutline;
+        outline.raycastTarget = false;
+
+        CreateFigmaText("Settings Title", panel, "Settings", art.bold, 85f, 105f, SettingsTitleText,
+            TextAlignmentOptions.Top, 120f, 180f, 1760f, 105f);
+        CreateFigmaText("Settings Subtitle", panel, "Comfort and accessibility controls for the VR training session.",
+            art.regular, 37.5f, 55f, SettingsSubtitleText, TextAlignmentOptions.Top, 120f, 305f, 1760f, 55f);
+
+        // Time of Day: Day (selected) / Night.
+        RectTransform row = CreateSettingRow(panel, "Setting Row / Turning Mode", 380f, 170f);
+        CreateSettingLabel(row, "Time of Day", "Change the time of day in game.", 103f);
+        RectTransform group = Place("Button Group", row, 1090f, 32.5f, 630f, 105f);
+        CreateOptionPill(group, "Button / Snap / Selected", "Day", 0f, 300f, true);
+        CreateOptionPill(group, "Button / Smooth", "Night", 330f, 300f, false);
+
+        // Movement Mode: Teleportation (selected) / Continuous Movement.
+        row = CreateSettingRow(panel, "Setting Row / Movement Mode", 570f, 170f);
+        CreateSettingLabel(row, "Movement Mode", "Default supports lower motion sickness risk.", 145f);
+        group = Place("Button Group", row, 825f, 32.5f, 895f, 105f);
+        CreateOptionPill(group, "Button / Teleportation / Selected", "Teleportation", 0f, 375f, true);
+        CreateOptionPill(group, "Button / Continuous Movement", "Continuous Movement", 405f, 490f, false);
+
+        row = CreateSettingRow(panel, "Setting Row / Narration Volume", 760f, 170f);
+        CreateSettingLabel(row, "Narration Volume", "Voiceover level for scenario guidance.", 103f);
+        CreateSlider(row);
+
+        row = CreateSettingRow(panel, "Setting Row / Subtitles", 950f, 170f);
+        CreateSettingLabel(row, "Subtitles", "Captions for narration and nurse dialogue.", 103f);
+        CreateToggle(row);
+
+        row = CreateSettingRow(panel, "Setting Row / Comfort Vignette", 1140f, 170f);
+        CreateSettingLabel(row, "Comfort Vignette", "Reduces peripheral motion during movement.", 145f);
+        CreateToggle(row);
+
+        // Figma names this row "Setting Row / Comfort Vignette" too.
+        row = CreateSettingRow(panel, "Setting Row / Comfort Vignette", 1330f, 170f);
+        CreateSettingLabel(row, "Color Blind Mode", "Adjust colors for color blind mode.", 103f);
+        CreateToggle(row);
+
+        row = CreateSettingRow(panel, "Reset Tutorial Prompts Row", 1520f, 150f);
+        CreateFigmaText("Title", row, "Reset Simulation", art.semiBold, 40f, 50f, RowTitleText,
+            TextAlignmentOptions.TopLeft, 40f, 50f, 615f, 50f);
+        CreateSettingsButton(row, "Settings Button / Reset", "Reset", 1370f, 10f, 350f,
+            ResetDefault, NeutralHover, NeutralPressed);
+
+        RectTransform actions = Place("Settings Actions", panel, 120f, 1690f, 1760f, 130f);
+        CreateSettingsButton(actions, "Settings Button / Back to Menu", "Back to Menu", 0f, 0f, 550f,
+            BackDefault, NeutralHover, NeutralPressed);
+        CreateSettingsButton(actions, "Settings Button / Save Settings", "Save Settings", 1210f, 0f, 550f,
+            BlueDefault, BlueHover, BluePressed);
+
+        return panel.gameObject;
+    }
+
+    // Rounded fill on `rect` itself (also its raycast target when
+    // `clickable`) plus a "Border" child drawn over it.
+    private static Image AddRoundedBox(RectTransform rect, float radius, Look look, Sprite borderSprite,
+        bool clickable, out Image border)
+    {
+        Image image = rect.gameObject.AddComponent<Image>();
+        SetSliced(image, art.fill, radius, art.ppu);
+        image.color = look.fill;
+        image.raycastTarget = clickable;
+
+        border = Stretch("Border", rect).gameObject.AddComponent<Image>();
+        SetSliced(border, borderSprite, radius, art.ppu);
+        border.color = look.border;
+        border.raycastTarget = false;
+        return image;
+    }
+
+    // 1760 wide, radius 50, 2.5px border (Border_1of20 at radius 50).
+    private static RectTransform CreateSettingRow(Transform panel, string name, float y, float height)
+    {
+        RectTransform row = Place(name, panel, 120f, y, 1760f, height);
+        AddRoundedBox(row, 50f, new Look(RowFill, RowBorder), art.border1, false, out _);
+        return row;
+    }
+
+    // "Setting Label": Title (Semi Bold 40/50) over Subtitle (Regular 30/42.5),
+    // centred in the 170px row. Height is 103 for a one-line subtitle, 145 for two.
+    private static void CreateSettingLabel(RectTransform row, string title, string subtitle, float height)
+    {
+        RectTransform label = Place("Setting Label", row, 40f, (170f - height) / 2f, 615f, height);
+        CreateFigmaText("Title", label, title, art.semiBold, 40f, 50f, RowTitleText,
+            TextAlignmentOptions.TopLeft, 0f, 0f, 615f, 50f);
+        TextMeshProUGUI text = CreateFigmaText("Subtitle", label, subtitle, art.regular, 30f, 42.5f, RowSubtitleText,
+            TextAlignmentOptions.TopLeft, 0f, 60f, 615f, height - 60f);
+        text.textWrappingMode = TextWrappingModes.Normal;
+    }
+
+    // "Settings Option Pill" (105 high, label inset 35px). Selected: blue +
+    // Semi Bold white label; otherwise dark grey + Medium grey label, as in
+    // the Settings panel frame.
+    private static void CreateOptionPill(Transform group, string name, string label, float x, float width, bool selected)
+    {
+        RectTransform rect = Place(name, group, x, 0f, width, 105f);
+        PivotToCenter(rect); // so the hover/press scale grows from the middle
+        Image fill = AddRoundedBox(rect, 52.5f, selected ? BlueSelected : OptionDefault, art.border1, true, out Image border);
+        TextMeshProUGUI text = CreateFigmaText("Label", rect, label, selected ? art.semiBold : art.medium, 35f, 45f,
+            selected ? Color.white : OptionText, TextAlignmentOptions.Top, 35f, 30f, width - 70f, 45f);
+
+        var so = new SerializedObject(rect.gameObject.AddComponent<SettingsOptionPill>());
+        so.FindProperty("fill").objectReferenceValue = fill;
+        so.FindProperty("border").objectReferenceValue = border;
+        so.FindProperty("label").objectReferenceValue = text;
+        so.FindProperty("selected").boolValue = selected;
+        SetLook(so, "default", OptionDefault);
+        SetLook(so, "hover", NeutralHover);
+        SetLook(so, "pressed", NeutralPressed);
+        so.FindProperty("labelFont").objectReferenceValue = art.medium;
+        so.FindProperty("labelColor").colorValue = OptionText;
+        SetLook(so, "selected", BlueSelected);
+        SetLook(so, "selectedHover", BlueSelectedHover);
+        SetLook(so, "selectedPressed", BluePressed);
+        so.FindProperty("selectedLabelFont").objectReferenceValue = art.semiBold;
+        so.FindProperty("selectedLabelColor").colorValue = Color.white;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Sets "<prefix>Fill" and "<prefix>Border" (e.g. hoverFill / hoverBorder).
+    private static void SetLook(SerializedObject so, string prefix, Look look)
+    {
+        so.FindProperty(prefix + "Fill").colorValue = look.fill;
+        so.FindProperty(prefix + "Border").colorValue = look.border;
+    }
+
+    // Figma "Toggle", one sprite per state. Starts On; the resting On sprite
+    // is the panel's own "Toggle / On" export, the others come from the
+    // component library.
+    private static void CreateToggle(RectTransform row)
+    {
+        RectTransform rect = Place("Toggle / On", row, 1515f, 32.5f, 205f, 105f);
+        PivotToCenter(rect);
+        Image image = rect.gameObject.AddComponent<Image>();
+        image.sprite = art.toggleOn; // also the hit area
+
+        var so = new SerializedObject(rect.gameObject.AddComponent<SettingsToggle>());
+        so.FindProperty("fill").objectReferenceValue = image;
+        so.FindProperty("isOn").boolValue = true;
+        so.FindProperty("offSprite").objectReferenceValue = art.toggleOff;
+        so.FindProperty("offHoverSprite").objectReferenceValue = art.toggleOffHover;
+        so.FindProperty("onSprite").objectReferenceValue = art.toggleOn;
+        so.FindProperty("onHoverSprite").objectReferenceValue = art.toggleOnHover;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // 130-high pill button (radius 65, 2.5px border), Semi Bold 37.5/50 white
+    // label. A Button with no click listener; MainMenuButton drives the look.
+    private static void CreateSettingsButton(Transform parent, string name, string label,
+        float x, float y, float width, Look normal, Look hover, Look pressed)
+    {
+        RectTransform rect = Place(name, parent, x, y, width, 130f);
+        PivotToCenter(rect);
+        Image fill = AddRoundedBox(rect, 65f, normal, art.border1of26, true, out Image border);
+        CreateFigmaText("Label", rect, label, art.semiBold, 37.5f, 50f, Color.white,
+            TextAlignmentOptions.Top, 45f, 40f, width - 90f, 50f);
+
+        AddButton(rect.gameObject, fill);
+        var so = new SerializedObject(rect.gameObject.AddComponent<MainMenuButton>());
+        so.FindProperty("fill").objectReferenceValue = fill;
+        so.FindProperty("border").objectReferenceValue = border;
+        so.FindProperty("defaultColor").colorValue = normal.fill;
+        so.FindProperty("hoverColor").colorValue = hover.fill;
+        so.FindProperty("pressedColor").colorValue = pressed.fill;
+        so.FindProperty("borderDefault").colorValue = normal.border;
+        so.FindProperty("borderHover").colorValue = hover.border;
+        so.FindProperty("borderPressed").colorValue = pressed.border;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // "Slider / Narration Volume": a 100-high bar, blue Value (square right
+    // end) then the grey Background, with the round knob on the boundary.
+    // SettingsSlider lays the parts out from its value and drives the
+    // Hover / Dragging looks; the frame is its hit area.
+    private static void CreateSlider(RectTransform row)
+    {
+        RectTransform frame = Place("Slider / Narration Volume", row, 910f, 32.5f, 810f, 105f);
+        AddHitArea(frame.gameObject);
+        RectTransform instance = Place("Slider", frame, 0f, 5f, 810f, 105f);
+        RectTransform bar = Place("Slider", instance, 0f, 0f, 810f, 100f);
+
+        Image track = CreateImage("Background", bar, null, 325f, 0f, 485f, 100f);
+        SetSliced(track, art.fill, 50f, art.ppu);
+        track.color = SliderTrack;
+
+        Image value = CreateImage("Value", bar, null, 0f, 0f, 375f, 100f);
+        SetSliced(value, art.fill, 50f, art.ppu);
+        value.color = BlueDefault.fill;
+        Image valueEnd = CreateImage("Value End", bar, null, 325f, 0f, 50f, 100f);
+        valueEnd.color = BlueDefault.fill;
+
+        RectTransform handle = Place("Slider Handle", instance, 325f, 0f, 100f, 100f);
+        PivotToCenter(handle);
+        Image control = Stretch("Control", handle).gameObject.AddComponent<Image>();
+        SetSliced(control, art.fill, 50f, art.ppu);
+        control.color = KnobColor;
+        control.raycastTarget = false;
+        Image ring = Stretch("Ring", handle).gameObject.AddComponent<Image>();
+        SetSliced(ring, art.knobRing, 50f, art.ppu); // 6px at radius 50
+        ring.color = KnobRingHover;
+        ring.raycastTarget = false;
+        ring.enabled = false;
+
+        var so = new SerializedObject(frame.gameObject.AddComponent<SettingsSlider>());
+        so.FindProperty("bar").objectReferenceValue = bar;
+        so.FindProperty("valueFill").objectReferenceValue = value;
+        so.FindProperty("valueEnd").objectReferenceValue = valueEnd;
+        so.FindProperty("background").objectReferenceValue = track.rectTransform;
+        so.FindProperty("handle").objectReferenceValue = handle;
+        so.FindProperty("ring").objectReferenceValue = ring;
+        so.FindProperty("valueColor").colorValue = BlueDefault.fill;
+        so.FindProperty("valueHoverColor").colorValue = BlueHover.fill;
+        so.FindProperty("ringHoverColor").colorValue = KnobRingHover;
+        so.FindProperty("ringDraggingColor").colorValue = KnobRingDragging;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Figma text box whose top (x, y) is the top of a `lineHeight` line box.
+    // TMP puts the font's ascender at the top of the rect, so the rect moves
+    // down by Figma's half-leading, and wrapped lines are spaced lineHeight apart.
+    private static TextMeshProUGUI CreateFigmaText(string name, Transform parent, string text, TMP_FontAsset font,
+        float size, float lineHeight, Color color, TextAlignmentOptions alignment, float x, float y, float w, float h)
+    {
+        var face = font.faceInfo;
+        float scale = size / face.pointSize;
+        float halfLeading = (lineHeight - (face.ascentLine - face.descentLine) * scale) / 2f;
+        TextMeshProUGUI label = CreateText(name, parent, text, font, size, color, alignment, x, y + halfLeading, w, h);
+        label.lineSpacing = (lineHeight - face.lineHeight * scale) / size * 100f;
+        return label;
+    }
+
     // ------------------------------------------------------- shared widgets
 
     // Figma "Return" (991x150, radius 50). States: Default (given fill),
@@ -674,6 +996,7 @@ public static class MainMenuSceneBuilder
             so.FindProperty("mainMenuPanel").objectReferenceValue as GameObject,
             so.FindProperty("tutorialPanel").objectReferenceValue as GameObject,
             so.FindProperty("controlsPanel").objectReferenceValue as GameObject,
+            so.FindProperty("settingsPanel").objectReferenceValue as GameObject,
         };
         var tutorial = so.FindProperty("tutorial").objectReferenceValue as MainMenuTutorial;
         var pagesProp = new SerializedObject(tutorial).FindProperty("pages");
@@ -730,6 +1053,7 @@ public static class MainMenuSceneBuilder
 
             Shot(0, 0, "main_menu.png");
             Shot(2, 0, "controls.png");
+            Shot(3, 0, "settings.png");
             for (int i = 0; i < pages.Length; i++)
                 Shot(1, i, $"tutorial_{i:00}.png");
         }
